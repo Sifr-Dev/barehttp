@@ -1,4 +1,5 @@
 // barehttp prototype entry point (the static server).
+// prototype entry point for barehttp
 mod words;
 
 fn greet(name: &str) -> String {
