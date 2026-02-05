@@ -19,6 +19,8 @@
 > barehttp serves one directory over HTTP/1.1 with bounded
 > request framing, traversal-safe path resolution and conditional requests.
 
+<p align="center"><a href="README.ar.md">العربية</a> · <strong>English</strong></p>
+
 ## What it is
 
 This is a static file server written against the Rust standard library only:
@@ -174,3 +176,10 @@ concurrent load, which was not tested.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+---
+
+<p align="center">
+  <img src="assets/negative-mark.svg" alt="Negative mark" width="40" height="40"><br>
+  Part of the <strong>Negative</strong> portfolio · <a href="README.ar.md">العربية</a>
+</p>
