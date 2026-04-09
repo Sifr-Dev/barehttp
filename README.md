@@ -16,170 +16,139 @@
 
 </div>
 
-> barehttp serves one directory over HTTP/1.1 with bounded
-> request framing, traversal-safe path resolution and conditional requests.
+A small static file server in Rust with no crates and no async runtime. It serves
+one folder over HTTP/1.1, refuses path tricks like `../`, and answers
+conditional requests.
 
 <p align="center"><a href="README.ar.md">العربية</a> · <strong>English</strong></p>
 
-## What it is
+Good for local previews, learning, and reading the code. Not for the public
+internet: no TLS, no keep-alive and no access control.
 
-This is a static file server written against the Rust standard library only:
-`std::net`, `std::fs`, `std::io`. Each connection gets a thread, the request head
-is read incrementally up to 16 KiB, and one response is written before the
-connection closes. It exists to be small enough to audit and strict enough to
-put in front of real files.
-
-The crate and the installed command are both named `sifr-serve`.
-
-## Current capabilities
-
-- **GET and HEAD** with byte-accurate `Content-Length`; HEAD suppresses the body
-  but keeps its length (`render`/`send`, `src/main.rs`; test
-  `head_suppresses_the_body_but_keeps_its_length`).
-- **Correct statuses** — 200, 304, 400, 403, 404, 405, 413, 431 (`handle`,
-  `framing_status`, `src/main.rs`).
-- **Bounded incremental head parsing** — reads stop at `CRLFCRLF`, capped at
-  16 KiB, so fragmented TCP segments are assembled and an unterminated head is
-  answered 431 (`MAX_HEAD_BYTES`, `read_request_head`; tests
-  `headers_and_delimiters_fragmented_across_many_writes_are_served`,
-  `over_limit_socket_head_returns_431`).
-- **Strict body framing** — conflicting or duplicated `Content-Length` and any
-  `Transfer-Encoding` are rejected with 400; a declared body over 64 KiB is
-  answered 413 (`parse_request_checked`, `framing_status`; tests
-  `malformed_content_length_is_rejected`,
-  `transfer_encoding_conflicts_and_duplicates_are_rejected`,
-  `declared_body_over_the_existing_limit_returns_413`).
-- **Traversal-safe paths** — query strings stripped, percent escapes decoded,
-  then the candidate is canonicalized and must stay under the root; escapes are
-  refused with 403 when the outside target exists and 404 when it does not, and
-  are never served (`resolve_target`; tests `traversal_out_of_the_root_is_rejected`,
-  `sibling_directory_with_shared_prefix_is_rejected`).
-- **Directory index** — a directory request resolves to `index.html`, or 404 if
-  absent (`resolve_target`; tests `directory_request_resolves_to_index_html`,
-  `directory_without_index_is_not_found`).
-- **MIME by extension** — html/css/js/json/md/png/pdf/wasm/wav/flac and more
-  (`mime_type`, `src/main.rs`; test `maps_extensions_to_content_types`).
-- **Conditional requests** — `Last-Modified` plus exact `If-Modified-Since`
-  returns 304 (`handle`; test
-  `end_to_end_conditional_request_matches_its_own_last_modified`).
-- **Stalled-client bound** — a 10 s read timeout on the head, so a silent peer
-  cannot pin a worker thread (`HEAD_READ_TIMEOUT`).
-- **37 deterministic tests**, including real loopback exchanges on ephemeral
-  ports (`cargo test`, `src/main.rs` `#[cfg(test)]`).
-
-## Quick start
+## Install
 
 ```sh
 git clone https://github.com/Sifr-Dev/barehttp.git
 cd barehttp
-cargo build --release
-./target/release/sifr-serve /var/www --port 8090
+cargo build --release --locked
 ```
 
-Default root is the current directory and the default port is 8080. Verified
-against a temporary webroot on this machine:
+The binary is `./target/release/sifr-serve`, and `cargo install --path .` puts it
+on `PATH`. The crate and the command are both named `sifr-serve`; the repository
+is called barehttp.
+
+## Quick start
 
 ```sh
-mkdir -p /tmp/webroot && echo '<h1>index</h1>' > /tmp/webroot/index.html
+mkdir -p /tmp/webroot
+echo '<h1>index</h1>' > /tmp/webroot/index.html
+echo 'body { margin: 0 }' > /tmp/webroot/style.css
 ./target/release/sifr-serve /tmp/webroot --port 8899 &
-curl -si localhost:8899/
 ```
 
-There is no `--help` flag; the first positional argument is the root and
-`--port N` is the only option.
+```console
+$ curl -si localhost:8899/
+HTTP/1.1 200 OK
+Connection: close
+Content-Type: text/html; charset=utf-8
+Last-Modified: Tue, 01 Dec 2026 05:27:58 GMT
+Cache-Control: no-cache
+Content-Length: 15
 
-## Verification
+<h1>index</h1>
+
+$ curl -si localhost:8899/style.css | head -4
+HTTP/1.1 200 OK
+Connection: close
+Content-Type: text/css; charset=utf-8
+Last-Modified: Tue, 01 Dec 2026 05:27:58 GMT
+```
+
+The first argument is the folder to serve, and it defaults to the current
+folder. `--port N` is the only option and it defaults to 8080. There is no
+`--help` flag yet.
+
+## What it does
+
+| Request | Result |
+|---|---|
+| GET or HEAD for a file | 200 with the right `Content-Type` and `Content-Length`; HEAD sends no body |
+| A folder | Serves its `index.html`, or 404 |
+| `../` or encoded escapes | 403 if the target exists outside the folder, 404 if not, never served |
+| Same `Last-Modified` in `If-Modified-Since` | 304 |
+| Other methods | 405 with `Allow: GET, HEAD` |
+| Bad or conflicting `Content-Length`, any `Transfer-Encoding` | 400 |
+| A declared body over 64 KiB | 413 |
+| A header block over 16 KiB | 431 |
+
+A client that sends nothing for 10 seconds is dropped, so a silent peer cannot
+hold a thread forever.
+
+```console
+$ curl -si localhost:8899/nope.txt | head -1
+HTTP/1.1 404 Not Found
+$ curl -si --path-as-is localhost:8899/../etc/passwd | head -1
+HTTP/1.1 404 Not Found
+$ curl -si -H 'Content-Length: 999999' localhost:8899/ | head -1
+HTTP/1.1 413 Payload Too Large
+$ curl -si -X POST -H 'Transfer-Encoding: chunked' localhost:8899/ | head -1
+HTTP/1.1 400 Bad Request
+```
+
+## Limits
+
+- One response per connection. No keep-alive, pipelining, HTTP/2 or TLS.
+- Request bodies are never read, only their declared framing is checked. No
+  uploads, ranges, compression or access control.
+- One thread per connection with no pool, so a flood of slow clients costs one
+  thread each for up to 10 seconds.
+- `If-Modified-Since` must match the sent `Last-Modified` exactly. It is not a
+  full HTTP date comparison.
+- No directory listing.
+- Symlinks are followed when they resolve inside the folder.
+- Each file is read fully into memory before sending.
+
+## What it does not do
+
+- No keep-alive, pipelining or byte ranges.
+- No thread pool or event loop.
+- No directory listings and no custom error pages.
+- No TLS termination.
+- No `--help` or `--version` flag.
+
+## Performance
+
+About 13,000 requests per second for a 12-byte file with one local client
+(median 0.074 ms). That is one client and no pipelining; concurrent load was not
+measured. Method and hardware are in [docs/benchmarks.md](docs/benchmarks.md).
+
+## Testing
 
 ```sh
 cargo build --locked
-cargo test --locked            # 37 passed
-cargo test --release --locked  # 37 passed
+cargo test --locked
+cargo test --release --locked
 ```
 
-Observed on this machine (2025-01-06; Rust 1.100.0, AMD Ryzen 7 7435HS,
-Linux 7.3.4):
-
-```text
+```console
+$ cargo test --locked
+running 37 tests
 test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 ```
 
-Live check against the release binary:
-
-```text
-GET /style.css             -> 200 text/css; charset=utf-8, 50 bytes
-GET /                      -> 200 (index.html)
-GET /nope.txt              -> 404
-GET /../../etc/passwd      -> 404 (target does not exist inside the tree);
-                              traversal never resolves outside the root
-POST /                     -> 405
-If-Modified-Since: <LM>    -> 304
-```
-
-CI (`.github/workflows/ci.yml`) runs `cargo build --locked`, `cargo test
---locked` and `cargo test --release --locked`.
-
-## Architecture
-
-Everything lives in `src/main.rs`, deliberately:
-
-| Area | Functions |
-|---|---|
-| Head reading and parsing | `read_request_head`, `find_head_terminator`, `parse_request_checked` |
-| Framing policy | `framing_status`, `parse_request_checked` |
-| Response serialization | `render`, `send`, `http_date`, `civil_from_days` |
-| Path and MIME resolution | `resolve_target`, `percent_decode`, `mime_type` |
-| Connection loop and CLI | `handle`, `main` |
-| Tests | `#[cfg(test)]` unit, end-to-end and loopback framing modules |
-
-## Benchmarks
-
-Sequential loopback load, one connection per request (the server closes after
-each response). This measures handler and kernel overhead, not concurrency.
-
-- **Hardware:** AMD Ryzen 7 7435HS (8C/16T), 15 GiB RAM, Linux 7.3.4-zen2 x86_64.
-- **Workload:** `GET /test.json HTTP/1.1` on a 12-byte file, release build.
-- **Sample size:** 2,000 sequential requests from a Python raw-socket client.
-- **Methodology:** client timer starts before `sendall` and stops when the server
-  closes the connection; times include connection setup and delivery.
-
-```text
-n=2000  min 0.077  p50 0.086  p90 0.106  p99 0.160  max 0.566 ms
-```
-
-That is ≈ 11,600 requests/s with one client and no pipelining. It is a
-single-client latency measurement; it says nothing about throughput under
-concurrent load, which was not tested.
-
-## Limitations
-
-- One response per connection; no keep-alive, no pipelining, no HTTP/2 or TLS.
-- Request bodies are never read — only the declared framing is validated. There
-  are no uploads, CGI, ranges, compression or access control.
-- Thread per connection with no pool: a slow-loris style flood costs one thread
-  per connection until the 10 s head timeout.
-- `If-Modified-Since` requires an exact string match with the emitted
-  `Last-Modified`; the 304 path is not a full HTTP date comparison.
-- Directory listing is not implemented; a directory without `index.html` is 404.
-- Symlinks are followed when they resolve inside the root; there is no
-  allow/deny policy for them.
-- Serving a file reads it fully into memory before writing.
-
-## Roadmap (NOT IMPLEMENTED)
-
-- Keep-alive and pipelining.
-- Byte-range requests (`Range`, 206).
-- Thread pool or event loop instead of thread-per-connection.
-- Directory listings and custom error pages.
-- TLS termination.
-- A `--help`/`--version` CLI surface.
+37 tests, including real loopback exchanges on ephemeral ports for framing,
+fragmented headers, traversal and conditional requests. The recorded runs and
+the status table behind them are in
+[docs/verification.md](docs/verification.md); everything lives in `src/main.rs`,
+with the function map in [docs/architecture.md](docs/architecture.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
 
 ---
 
 <p align="center">
   <img src="assets/negative-mark.svg" alt="Negative mark" width="40" height="40"><br>
-  Part of the <strong>Negative</strong> portfolio · <a href="README.ar.md">العربية</a>
+  <a href="README.ar.md">العربية</a>
 </p>
