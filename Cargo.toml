@@ -2,5 +2,11 @@
 name = "sifr-serve"
 version = "0.1.0"
 edition = "2021"
-description = "Zero-dependency static file HTTP/1.1 server — correct statuses, MIME types, traversal-safe, conditional requests"
+authors = ["Mohamed Salahy"]
+description = "Zero-dependency static file HTTP/1.1 server with MIME types, traversal protection and conditional requests"
 license = "MIT"
+readme = "README.md"
+repository = "https://github.com/Sifr-Dev/barehttp"
+homepage = "https://github.com/Sifr-Dev/barehttp"
+keywords = ["http", "http-server", "static-files", "server", "cli"]
+categories = ["web-programming::http-server", "command-line-utilities"]
