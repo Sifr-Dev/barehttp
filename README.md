@@ -4,6 +4,14 @@
 
 # barehttp
 
+```text
+████   ███  ████  █████ █   █ █████ █████ ████
+█   █ █   █ █   █ █     █   █   █     █   █   █
+████  █████ ████  ████  █████   █     █   ████
+█   █ █   █ █  █  █     █   █   █     █   █
+████  █   █ █   █ █████ █   █   █     █   █
+```
+
 **Zero-dependency static file HTTP/1.1 server in Rust — no crates, no async runtime.**
 
 <p>
@@ -37,7 +45,7 @@ The binary is `./target/release/sifr-serve`, and `cargo install --path .` puts i
 on `PATH`. The crate and the command are both named `sifr-serve`; the repository
 is called barehttp.
 
-## Quick start
+## Run it
 
 ```sh
 mkdir -p /tmp/webroot
@@ -47,11 +55,14 @@ echo 'body { margin: 0 }' > /tmp/webroot/style.css
 ```
 
 ```console
+$ ./target/release/sifr-serve /tmp/webroot --port 8899 &
+sifr-serve root=/tmp/webroot url=http://127.0.0.1:8899/
+
 $ curl -si localhost:8899/
 HTTP/1.1 200 OK
 Connection: close
 Content-Type: text/html; charset=utf-8
-Last-Modified: Tue, 01 Dec 2026 05:27:58 GMT
+Last-Modified: Wed, 02 Dec 2026 01:40:35 GMT
 Cache-Control: no-cache
 Content-Length: 15
 
@@ -61,7 +72,7 @@ $ curl -si localhost:8899/style.css | head -4
 HTTP/1.1 200 OK
 Connection: close
 Content-Type: text/css; charset=utf-8
-Last-Modified: Tue, 01 Dec 2026 05:27:58 GMT
+Last-Modified: Wed, 02 Dec 2026 01:40:35 GMT
 ```
 
 The first argument is the folder to serve, and it defaults to the current
