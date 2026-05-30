@@ -4,6 +4,14 @@
 
 # barehttp
 
+```text
+████   ███  ████  █████ █   █ █████ █████ ████
+█   █ █   █ █   █ █     █   █   █     █   █   █
+████  █████ ████  ████  █████   █     █   ████
+█   █ █   █ █  █  █     █   █   █     █   █
+████  █   █ █   █ █████ █   █   █     █   █
+```
+
 **خادم ملفات ثابتة عبر HTTP/1.1 بلغة Rust، دون أي حزمة خارجية أو بيئة تنفيذ غير متزامنة.**
 
 </div>
@@ -31,7 +39,7 @@ cargo build --release --locked
 الملف التنفيذي هو `./target/release/sifr-serve`، و`cargo install --path .` يضعه
 في `PATH`. اسم الحزمة والأمر `sifr-serve`، واسم المستودع barehttp.
 
-## البدء السريع
+## شغّله
 
 ```sh
 mkdir -p /tmp/webroot
@@ -41,11 +49,14 @@ echo 'body { margin: 0 }' > /tmp/webroot/style.css
 ```
 
 ```console
+$ ./target/release/sifr-serve /tmp/webroot --port 8899 &
+sifr-serve root=/tmp/webroot url=http://127.0.0.1:8899/
+
 $ curl -si localhost:8899/
 HTTP/1.1 200 OK
 Connection: close
 Content-Type: text/html; charset=utf-8
-Last-Modified: Tue, 01 Dec 2026 05:27:58 GMT
+Last-Modified: Wed, 02 Dec 2026 01:40:35 GMT
 Cache-Control: no-cache
 Content-Length: 15
 
@@ -55,7 +66,7 @@ $ curl -si localhost:8899/style.css | head -4
 HTTP/1.1 200 OK
 Connection: close
 Content-Type: text/css; charset=utf-8
-Last-Modified: Tue, 01 Dec 2026 05:27:58 GMT
+Last-Modified: Wed, 02 Dec 2026 01:40:35 GMT
 ```
 
 الوسيط الأول هو المجلد المخدوم، والافتراضي هو المجلد الحالي. و`--port N` هو
