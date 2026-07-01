@@ -150,7 +150,7 @@ MIT، انظر [LICENSE](LICENSE).
 ---
 
 <p align="center">
-  <img src="assets/negative-mark.svg" alt="علامة Negative" width="40" height="40"><br>
+  <img src="assets/mark.svg" alt="علامة Sifr" width="40" height="40"><br>
   <a href="README.md">English</a>
 </p>
 

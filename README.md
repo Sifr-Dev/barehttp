@@ -160,6 +160,6 @@ MIT, see [LICENSE](LICENSE).
 ---
 
 <p align="center">
-  <img src="assets/negative-mark.svg" alt="Negative mark" width="40" height="40"><br>
+  <img src="assets/mark.svg" alt="Sifr mark" width="40" height="40"><br>
   <a href="README.ar.md">العربية</a>
 </p>
