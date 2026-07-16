@@ -1,17 +1,17 @@
-//! sifr-serve — zero-dependency static file HTTP/1.1 server.
+//! sifr-serve - zero-dependency static file HTTP/1.1 server.
 //!   sifr-serve [root] [--port N]   (default: cwd, port 8080)
 //! Features: GET/HEAD, directory index.html, MIME by extension, path
-//! traversal protection (canonicalized root), Last-Modified + If-Modified-Since
-//! → 304, correct 400/403/404/405/413/431. Request heads are read
-//! incrementally up to their CRLFCRLF terminator, so a head split across TCP
-//! segments is parsed whole instead of being answered from one partial read.
-//! No crates, no async — thread per connection.
+//! traversal protection (canonicalized root), ETag + Last-Modified with
+//! If-None-Match + If-Modified-Since to 304, correct 400/403/404/405/413/431.
+//! Request heads are read incrementally up to their CRLFCRLF terminator, so a
+//! head split across TCP segments is parsed whole instead of being answered
+//! from one partial read. No crates, no async: one thread per connection.
 use std::fs;
-use std::io::{Read, Write};
 use std::io;
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Hard limit on the request head — request line, header fields and the
 /// terminating CRLFCRLF. Reading stops at the terminator, so body bytes are
@@ -64,8 +64,13 @@ fn http_date(secs: u64) -> String {
     // 1970-01-01 (day 0) was a Thursday, so the weekday is z mod 7. Adding an
     // offset here shifts every emitted date onto the wrong day name.
     let wd = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][(((z % 7) + 7) % 7) as usize];
-    let mon = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-    format!("{wd}, {d:02} {mon} {y:04} {h:02}:{m:02}:{s:02} GMT", mon = mon[(mo - 1) as usize])
+    let mon = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    format!(
+        "{wd}, {d:02} {mon} {y:04} {h:02}:{m:02}:{s:02} GMT",
+        mon = mon[(mo - 1) as usize]
+    )
 }
 
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
@@ -81,10 +86,124 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
     (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
+/// Inverse of [`civil_from_days`]: days since 1970-01-01 for a civil date.
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
+    let doy = (153 * mp + 2) / 5 + d as u64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe as i64 - 719468
+}
+
+/// Parse an IMF-fixdate, the only date syntax this server accepts:
+/// `Sun, 06 Nov 1994 08:49:37 GMT`. The obsolete RFC 850 and asctime forms are
+/// rejected, so an unreadable date is ignored rather than guessed at.
+fn parse_http_date(s: &str) -> Option<u64> {
+    let b = s.trim().as_bytes();
+    if b.len() != 29
+        || b[3] != b','
+        || b[4] != b' '
+        || b[7] != b' '
+        || b[11] != b' '
+        || b[16] != b' '
+        || b[19] != b':'
+        || b[22] != b':'
+        || b[25] != b' '
+        || !b[26..].eq_ignore_ascii_case(b"GMT")
+    {
+        return None;
+    }
+    let weekday = std::str::from_utf8(&b[0..3]).ok()?;
+    if !["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        .iter()
+        .any(|d| weekday.eq_ignore_ascii_case(d))
+    {
+        return None;
+    }
+    let num = |slice: &[u8]| -> Option<u32> {
+        if slice.len() != 2 || !slice.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        Some((slice[0] - b'0') as u32 * 10 + (slice[1] - b'0') as u32)
+    };
+    let day = num(&b[5..7])?;
+    let month = match &b[8..11] {
+        b"Jan" => 1,
+        b"Feb" => 2,
+        b"Mar" => 3,
+        b"Apr" => 4,
+        b"May" => 5,
+        b"Jun" => 6,
+        b"Jul" => 7,
+        b"Aug" => 8,
+        b"Sep" => 9,
+        b"Oct" => 10,
+        b"Nov" => 11,
+        b"Dec" => 12,
+        _ => return None,
+    };
+    let year = num(&b[12..14])? as i64 * 100 + num(&b[14..16])? as i64;
+    let hour = num(&b[17..19])?;
+    let minute = num(&b[20..22])?;
+    let second = num(&b[23..25])?;
+    if day < 1 || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    // Reject dates that do not exist, such as 31 Feb or 29 Feb 2100.
+    let days = days_from_civil(year, month, day);
+    if civil_from_days(days) != (year, month, day) {
+        return None;
+    }
+    let secs = days * 86_400 + (hour * 3_600 + minute * 60 + second) as i64;
+    u64::try_from(secs).ok()
+}
+
+/// Strong entity tag for a representation. Modification time and size identify
+/// the file without hashing its contents; both change on any realistic edit.
+fn etag_for(mtime: u64, size: u64) -> String {
+    format!("\"{mtime:x}-{size:x}\"")
+}
+
+/// Strip an optional `W/` prefix and surrounding whitespace from one tag.
+fn weak_tag(tag: &str) -> &str {
+    let tag = tag.trim();
+    if tag.len() >= 2 && tag[..2].eq_ignore_ascii_case("W/") {
+        tag[2..].trim_start()
+    } else {
+        tag
+    }
+}
+
+/// Weak comparison of one entity-tag from an `If-None-Match` list with the
+/// current representation's tag. `*` matches any existing representation.
+fn if_none_match_hits(header: &str, etag: &str) -> bool {
+    let header = header.trim();
+    if header == "*" {
+        return true;
+    }
+    let current = weak_tag(etag);
+    header
+        .split(',')
+        .map(weak_tag)
+        .any(|candidate| !candidate.is_empty() && candidate == current)
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 struct Request {
     method: String,
     path: String,
     if_modified_since: Option<String>,
+    /// Raw value of the `If-None-Match` header. Conditional evaluation needs
+    /// the representation's ETag, so the value is matched later, in `handle`.
+    if_none_match: Option<String>,
     /// Value of the `Content-Length` header, when the request declared one. The
     /// server never reads request bodies (it answers and closes), but an
     /// unparsable, contradictory or oversized declaration is still a framing
@@ -126,9 +245,7 @@ enum HeadRead {
 }
 
 fn find_head_terminator(buf: &[u8]) -> Option<usize> {
-    buf.windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map(|i| i + 4)
+    buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
 /// Read until the request head is terminated, the byte limit is hit, the peer
@@ -153,13 +270,23 @@ fn read_request_head<R: Read>(reader: &mut R) -> HeadRead {
         }
         let want = READ_CHUNK.min(MAX_HEAD_BYTES - head.len());
         match reader.read(&mut chunk[..want]) {
-            Ok(0) => return HeadRead::Incomplete { buffered: !head.is_empty() },
+            Ok(0) => {
+                return HeadRead::Incomplete {
+                    buffered: !head.is_empty(),
+                }
+            }
             Ok(n) => head.extend_from_slice(&chunk[..n]),
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) if e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::TimedOut => {
+            Err(e)
+                if e.kind() == io::ErrorKind::WouldBlock || e.kind() == io::ErrorKind::TimedOut =>
+            {
                 return HeadRead::TimedOut
             }
-            Err(_) => return HeadRead::Incomplete { buffered: !head.is_empty() },
+            Err(_) => {
+                return HeadRead::Incomplete {
+                    buffered: !head.is_empty(),
+                }
+            }
         }
     }
 }
@@ -176,6 +303,7 @@ fn parse_request_checked(raw: &[u8]) -> Result<Request, RequestError> {
         return Err(RequestError::Malformed);
     }
     let mut if_mod = None;
+    let mut if_none_match = None;
     let mut content_length: Option<u64> = None;
     let mut saw_transfer_encoding = false;
     for line in lines {
@@ -189,13 +317,17 @@ fn parse_request_checked(raw: &[u8]) -> Result<Request, RequestError> {
         let value = v.trim();
         if name.eq_ignore_ascii_case("if-modified-since") {
             if_mod = Some(value.to_string());
+        } else if name.eq_ignore_ascii_case("if-none-match") {
+            if_none_match = Some(value.to_string());
         } else if name.eq_ignore_ascii_case("content-length") {
             // Content-Length is a nonempty sequence of decimal digits. Reject
             // every repeated field, even when its values agree: accepting only
             // selected duplicates makes this parser's framing differ from
             // stricter peers. Transfer-Encoding and Content-Length together
             // are always ambiguous, regardless of their order.
-            if saw_transfer_encoding || content_length.is_some() || value.is_empty()
+            if saw_transfer_encoding
+                || content_length.is_some()
+                || value.is_empty()
                 || !value.bytes().all(|b| b.is_ascii_digit())
             {
                 return Err(RequestError::Malformed);
@@ -214,7 +346,13 @@ fn parse_request_checked(raw: &[u8]) -> Result<Request, RequestError> {
             }
         }
     }
-    Ok(Request { method, path: raw_path, if_modified_since: if_mod, content_length })
+    Ok(Request {
+        method,
+        path: raw_path,
+        if_modified_since: if_mod,
+        if_none_match,
+        content_length,
+    })
 }
 
 #[cfg(test)]
@@ -226,21 +364,35 @@ fn parse_request(raw: &[u8]) -> Option<Request> {
 /// any. The body itself is never read or buffered.
 fn framing_status(req: &Request) -> Option<(u16, &'static str, &'static [u8])> {
     match req.content_length {
-        Some(len) if len > MAX_BODY_BYTES => Some((413, "Payload Too Large", b"413 payload too large\n")),
+        Some(len) if len > MAX_BODY_BYTES => {
+            Some((413, "Payload Too Large", b"413 payload too large\n"))
+        }
         _ => None,
     }
 }
 
 /// Serialize a complete response. Split out from the socket write so the framing
 /// (status line, header order, Content-Length, HEAD body suppression) is a pure
-/// function the test harness can assert on byte for byte.
-fn render(status: u16, reason: &str, headers: &[(String, String)], body: &[u8], head_only: bool) -> Vec<u8> {
+/// function of its arguments and the test harness can assert on it byte for byte.
+/// A 304 carries no `Content-Length`, because it carries no body.
+fn render(
+    status: u16,
+    reason: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    head_only: bool,
+    date: &str,
+) -> Vec<u8> {
     let mut resp = format!("HTTP/1.1 {status} {reason}\r\n");
+    resp.push_str(&format!("Date: {date}\r\n"));
     resp.push_str("Connection: close\r\n");
     for (k, v) in headers {
         resp.push_str(&format!("{k}: {v}\r\n"));
     }
-    resp.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
+    if status != 304 {
+        resp.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    resp.push_str("\r\n");
     let mut out = resp.into_bytes();
     if !head_only {
         out.extend_from_slice(body);
@@ -248,8 +400,16 @@ fn render(status: u16, reason: &str, headers: &[(String, String)], body: &[u8], 
     out
 }
 
-fn send(stream: &mut TcpStream, status: u16, reason: &str, headers: &[(String, String)], body: &[u8], head_only: bool) -> io::Result<()> {
-    stream.write_all(&render(status, reason, headers, body, head_only))
+fn send(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    head_only: bool,
+) -> io::Result<()> {
+    let date = http_date(now_secs());
+    stream.write_all(&render(status, reason, headers, body, head_only, &date))
 }
 
 /// The one header every plain-text error body is served with.
@@ -278,10 +438,21 @@ fn resolve_target(root: &Path, raw_path: &str) -> Result<PathBuf, u16> {
     }
     let mut file_path = canonical;
     if file_path.is_dir() {
-        file_path = file_path.join("index.html");
-        if !file_path.exists() {
-            return Err(404);
+        // The index is canonicalized and re-checked too: index.html may itself
+        // be a symlink, and resolving it must not step outside the root.
+        let index = match file_path.join("index.html").canonicalize() {
+            Ok(path) => path,
+            Err(_) => return Err(404),
+        };
+        if !index.starts_with(root) {
+            return Err(403);
         }
+        file_path = index;
+    }
+    if !file_path.is_file() {
+        // Directories without an index, sockets, FIFOs and devices are all
+        // outside what a static file server answers for.
+        return Err(404);
     }
     Ok(file_path)
 }
@@ -293,20 +464,41 @@ fn handle(mut stream: TcpStream, root: &Path) {
     let head = match read_request_head(&mut stream) {
         HeadRead::Complete(bytes) => bytes,
         HeadRead::TooLarge => {
-            let _ = send(&mut stream, 431, "Request Header Fields Too Large", &text_plain_headers(), b"431 request header fields too large\n", false);
+            let _ = send(
+                &mut stream,
+                431,
+                "Request Header Fields Too Large",
+                &text_plain_headers(),
+                b"431 request header fields too large\n",
+                false,
+            );
             return;
         }
         HeadRead::TimedOut => {
             // Half a head arrived and the peer stalled: answer 400 rather than
             // silently dropping the connection.
-            let _ = send(&mut stream, 400, "Bad Request", &text_plain_headers(), b"400 bad request\n", false);
+            let _ = send(
+                &mut stream,
+                400,
+                "Bad Request",
+                &text_plain_headers(),
+                b"400 bad request\n",
+                false,
+            );
             return;
         }
         // EOF before the terminator: half a head still deserves a 400 (the peer
         // may be half-closing), while a connection that sent nothing at all is
         // closed quietly.
         HeadRead::Incomplete { buffered: true } => {
-            let _ = send(&mut stream, 400, "Bad Request", &text_plain_headers(), b"400 bad request\n", false);
+            let _ = send(
+                &mut stream,
+                400,
+                "Bad Request",
+                &text_plain_headers(),
+                b"400 bad request\n",
+                false,
+            );
             return;
         }
         HeadRead::Incomplete { buffered: false } => return,
@@ -316,59 +508,145 @@ fn handle(mut stream: TcpStream, root: &Path) {
         // An unsupported transfer coding cannot be framed, so it is refused the
         // same way as any other unsatisfiable head.
         Err(RequestError::UnsupportedTransferEncoding) | Err(RequestError::Malformed) => {
-            let _ = send(&mut stream, 400, "Bad Request", &text_plain_headers(), b"400 bad request\n", false);
+            let _ = send(
+                &mut stream,
+                400,
+                "Bad Request",
+                &text_plain_headers(),
+                b"400 bad request\n",
+                false,
+            );
             return;
         }
     };
     let head_only = req.method == "HEAD";
     if req.method != "GET" && req.method != "HEAD" {
-        let _ = send(&mut stream, 405, "Method Not Allowed", &[("Allow".into(), "GET, HEAD".into()), ("Content-Type".into(), "text/plain".into())], b"405 method not allowed\n", head_only);
+        let _ = send(
+            &mut stream,
+            405,
+            "Method Not Allowed",
+            &[
+                ("Allow".into(), "GET, HEAD".into()),
+                ("Content-Type".into(), "text/plain".into()),
+            ],
+            b"405 method not allowed\n",
+            head_only,
+        );
         return;
     }
     // The body is never read, so the only thing to enforce is whether its
     // declared framing is acceptable at all.
     if let Some((status, reason, body)) = framing_status(&req) {
-        let _ = send(&mut stream, status, reason, &text_plain_headers(), body, head_only);
+        let _ = send(
+            &mut stream,
+            status,
+            reason,
+            &text_plain_headers(),
+            body,
+            head_only,
+        );
         return;
     }
     let file_path = match resolve_target(root, &req.path) {
         Ok(path) => path,
         Err(404) => {
-            let _ = send(&mut stream, 404, "Not Found", &[("Content-Type".into(), "text/plain".into())], b"404 not found\n", head_only);
+            let _ = send(
+                &mut stream,
+                404,
+                "Not Found",
+                &[("Content-Type".into(), "text/plain".into())],
+                b"404 not found\n",
+                head_only,
+            );
             return;
         }
         Err(_) => {
-            let _ = send(&mut stream, 403, "Forbidden", &[("Content-Type".into(), "text/plain".into())], b"403 forbidden\n", head_only);
+            let _ = send(
+                &mut stream,
+                403,
+                "Forbidden",
+                &[("Content-Type".into(), "text/plain".into())],
+                b"403 forbidden\n",
+                head_only,
+            );
             return;
         }
     };
     let meta = match fs::metadata(&file_path) {
         Ok(m) => m,
         Err(_) => {
-            let _ = send(&mut stream, 404, "Not Found", &[("Content-Type".into(), "text/plain".into())], b"404 not found\n", head_only);
+            let _ = send(
+                &mut stream,
+                404,
+                "Not Found",
+                &[("Content-Type".into(), "text/plain".into())],
+                b"404 not found\n",
+                head_only,
+            );
             return;
         }
     };
-    let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let last_mod = http_date(mtime);
-    if let Some(ims) = &req.if_modified_since {
-        if *ims == last_mod {
-            let _ = send(&mut stream, 304, "Not Modified", &[("Last-Modified".into(), last_mod)], b"", head_only);
-            return;
-        }
+    let etag = etag_for(mtime, meta.len());
+    // If-None-Match takes precedence: when it is present, If-Modified-Since is
+    // ignored (RFC 9110 section 13.1.3), whether the tag matched or not.
+    let not_modified = match &req.if_none_match {
+        Some(inm) => if_none_match_hits(inm, &etag),
+        None => req
+            .if_modified_since
+            .as_deref()
+            .and_then(parse_http_date)
+            .map(|since| mtime <= since)
+            .unwrap_or(false),
+    };
+    if not_modified {
+        let _ = send(
+            &mut stream,
+            304,
+            "Not Modified",
+            &[
+                ("ETag".into(), etag),
+                ("Last-Modified".into(), last_mod),
+                ("Cache-Control".into(), "no-cache".into()),
+            ],
+            b"",
+            head_only,
+        );
+        return;
     }
     let body = match fs::read(&file_path) {
         Ok(b) => b,
         Err(_) => {
-            let _ = send(&mut stream, 404, "Not Found", &[("Content-Type".into(), "text/plain".into())], b"404 not found\n", head_only);
+            let _ = send(
+                &mut stream,
+                404,
+                "Not Found",
+                &[("Content-Type".into(), "text/plain".into())],
+                b"404 not found\n",
+                head_only,
+            );
             return;
         }
     };
-    let _ = send(&mut stream, 200, "OK", &[
-        ("Content-Type".into(), mime_type(&file_path).to_string()),
-        ("Last-Modified".into(), last_mod),
-        ("Cache-Control".into(), "no-cache".into()),
-    ], &body, head_only);
+    let _ = send(
+        &mut stream,
+        200,
+        "OK",
+        &[
+            ("Content-Type".into(), mime_type(&file_path).to_string()),
+            ("Last-Modified".into(), last_mod),
+            ("ETag".into(), etag),
+            ("Cache-Control".into(), "no-cache".into()),
+        ],
+        &body,
+        head_only,
+    );
 }
 
 fn percent_decode(s: &str) -> String {
@@ -397,7 +675,13 @@ fn main() {
     let mut i = 1;
     while i < args.len() {
         if args[i] == "--port" {
-            port = args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or_else(|| { eprintln!("bad --port"); std::process::exit(2); });
+            port = args
+                .get(i + 1)
+                .and_then(|p| p.parse().ok())
+                .unwrap_or_else(|| {
+                    eprintln!("bad --port");
+                    std::process::exit(2);
+                });
             i += 2;
         } else {
             root = Some(args[i].clone());
@@ -413,7 +697,10 @@ fn main() {
         eprintln!("sifr-serve: bind 127.0.0.1:{port} failed: {e}");
         std::process::exit(1);
     });
-    println!("sifr-serve root={} url=http://127.0.0.1:{port}/", root_path.display());
+    println!(
+        "sifr-serve root={} url=http://127.0.0.1:{port}/",
+        root_path.display()
+    );
     for stream in listener.incoming().flatten() {
         let root = root_path.clone();
         std::thread::spawn(move || handle(stream, &root));
@@ -455,13 +742,31 @@ mod verification {
         let r = req("GET /style.css HTTP/1.1\r\nHost: x\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n").unwrap();
         assert_eq!(r.method, "GET");
         assert_eq!(r.path, "/style.css");
-        assert_eq!(r.if_modified_since.as_deref(), Some("Thu, 01 Jan 1970 00:00:00 GMT"));
+        assert_eq!(
+            r.if_modified_since.as_deref(),
+            Some("Thu, 01 Jan 1970 00:00:00 GMT")
+        );
     }
 
     #[test]
     fn header_name_and_value_are_trimmed_and_case_insensitive() {
-        let r = req("GET / HTTP/1.1\r\nif-MODIFIED-since:   Tue, 24 Nov 2026 10:00:00 GMT   \r\n\r\n").unwrap();
-        assert_eq!(r.if_modified_since.as_deref(), Some("Tue, 24 Nov 2026 10:00:00 GMT"));
+        let r =
+            req("GET / HTTP/1.1\r\nif-MODIFIED-since:   Tue, 24 Nov 2026 10:00:00 GMT   \r\n\r\n")
+                .unwrap();
+        assert_eq!(
+            r.if_modified_since.as_deref(),
+            Some("Tue, 24 Nov 2026 10:00:00 GMT")
+        );
+    }
+
+    #[test]
+    fn parses_if_none_match() {
+        let r = req("GET / HTTP/1.1\r\nIf-None-Match: \"a1\", W/\"b2\"\r\n\r\n").unwrap();
+        assert_eq!(r.if_none_match.as_deref(), Some("\"a1\", W/\"b2\""));
+        let r = req("GET / HTTP/1.1\r\nif-none-match:*\r\n\r\n").unwrap();
+        assert_eq!(r.if_none_match.as_deref(), Some("*"));
+        let r = req("GET / HTTP/1.1\r\n\r\n").unwrap();
+        assert_eq!(r.if_none_match, None);
     }
 
     #[test]
@@ -485,7 +790,8 @@ mod verification {
     fn header_scan_stops_at_the_blank_line() {
         // A header after the terminator is part of the body and must not be read
         // as a request header.
-        let r = req("GET / HTTP/1.1\r\n\r\nIf-Modified-Since: Tue, 24 Nov 2026 10:00:00 GMT").unwrap();
+        let r =
+            req("GET / HTTP/1.1\r\n\r\nIf-Modified-Since: Tue, 24 Nov 2026 10:00:00 GMT").unwrap();
         assert_eq!(r.if_modified_since, None);
     }
 
@@ -557,6 +863,75 @@ mod verification {
         }
     }
 
+    #[test]
+    fn parses_the_dates_it_formats() {
+        for secs in [
+            0u64,
+            951_782_400,
+            1_000_000_000,
+            1_709_164_800,
+            4_102_444_800,
+            253_402_300_799,
+        ] {
+            let stamp = http_date(secs);
+            assert_eq!(
+                parse_http_date(&stamp),
+                Some(secs),
+                "round trip failed for {stamp}"
+            );
+        }
+        assert_eq!(parse_http_date("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
+        assert_eq!(parse_http_date("Thu, 01 Jan 1970 00:00:00 GMT "), Some(0));
+    }
+
+    #[test]
+    fn rejects_dates_that_are_not_imf_fixdate() {
+        for bad in [
+            "",
+            "1970-01-01",
+            "Thu, 01 Jan 1970 00:00:00 UTC",
+            "Thursday, 01-Jan-70 00:00:00 GMT",
+            "Thu Jan  1 00:00:00 1970",
+            "Thu, 01 Jan 1970 24:00:00 GMT",
+            "Thu, 01 Jan 1970 00:60:00 GMT",
+            "Thu, 01 Jan 1970 00:00:60 GMT",
+            "Thu, 00 Jan 1970 00:00:00 GMT",
+            "Thu, 32 Jan 1970 00:00:00 GMT",
+            "Thu, 31 Feb 1970 00:00:00 GMT",
+            "Xxx, 01 Jan 1970 00:00:00 GMT",
+            "Thu, 01 Foo 1970 00:00:00 GMT",
+            "Thu, 01 Jan 70 00:00:00 GMT",
+            "Thu, 01 Jan 1970 00:00:00 GMT extra",
+        ] {
+            assert_eq!(parse_http_date(bad), None, "accepted: {bad}");
+        }
+    }
+
+    #[test]
+    fn entity_tags_are_stable_and_distinct() {
+        assert_eq!(etag_for(1_709_164_800, 12), "\"65dfc900-c\"");
+        assert_ne!(etag_for(1_709_164_800, 12), etag_for(1_709_164_800, 13));
+        assert_ne!(etag_for(1_709_164_800, 12), etag_for(1_709_164_801, 12));
+        // Date-derived tags of the same representation never change.
+        assert_eq!(etag_for(0, 0), etag_for(0, 0));
+    }
+
+    #[test]
+    fn if_none_match_uses_weak_comparison_over_a_list() {
+        let etag = "\"abc-12\"";
+        assert!(if_none_match_hits("*", etag));
+        assert!(if_none_match_hits(" \"abc-12\" ", etag));
+        assert!(if_none_match_hits("\"other\", \"abc-12\"", etag));
+        assert!(if_none_match_hits("\"other\" , W/\"abc-12\"", etag));
+        assert!(if_none_match_hits("W/\"other\", W/\"abc-12\"", etag));
+        assert!(!if_none_match_hits("\"abc-1\"", etag));
+        assert!(!if_none_match_hits("\"ABC-12\"", etag));
+        assert!(!if_none_match_hits("", etag));
+        // The grammar allows `*` only as the whole value, so a wildcard mixed
+        // into a list is not treated as one.
+        assert!(!if_none_match_hits("* , \"unrelated\"", etag));
+    }
+
     // ---- MIME table ---------------------------------------------------------
 
     #[test]
@@ -626,11 +1001,22 @@ mod verification {
     fn renders_status_headers_and_content_length() {
         let headers = vec![
             ("Content-Type".to_string(), "text/plain".to_string()),
-            ("Last-Modified".to_string(), "Thu, 01 Jan 1970 00:00:00 GMT".to_string()),
+            (
+                "Last-Modified".to_string(),
+                "Thu, 01 Jan 1970 00:00:00 GMT".to_string(),
+            ),
         ];
-        let out = render(200, "OK", &headers, b"hello", false);
+        let out = render(
+            200,
+            "OK",
+            &headers,
+            b"hello",
+            false,
+            "Thu, 01 Jan 1970 00:00:00 GMT",
+        );
         let text = String::from_utf8(out).unwrap();
         assert!(text.starts_with("HTTP/1.1 200 OK\r\n"));
+        assert!(text.contains("Date: Thu, 01 Jan 1970 00:00:00 GMT\r\n"));
         assert!(text.contains("Connection: close\r\n"));
         assert!(text.contains("Content-Type: text/plain\r\n"));
         assert!(text.contains("Content-Length: 5\r\n"));
@@ -639,7 +1025,14 @@ mod verification {
 
     #[test]
     fn head_suppresses_the_body_but_keeps_its_length() {
-        let out = render(200, "OK", &[], b"hello", true);
+        let out = render(
+            200,
+            "OK",
+            &[],
+            b"hello",
+            true,
+            "Thu, 01 Jan 1970 00:00:00 GMT",
+        );
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("Content-Length: 5\r\n"));
         assert!(text.ends_with("\r\n\r\n"));
@@ -653,7 +1046,14 @@ mod verification {
             (404, "Not Found", &b"404 not found\n"[..]),
             (405, "Method Not Allowed", &b"405 method not allowed\n"[..]),
         ] {
-            let out = render(status, reason, &[], body, false);
+            let out = render(
+                status,
+                reason,
+                &[],
+                body,
+                false,
+                "Thu, 01 Jan 1970 00:00:00 GMT",
+            );
             let text = String::from_utf8(out).unwrap();
             assert!(text.starts_with(&format!("HTTP/1.1 {status} {reason}\r\n")));
             assert!(text.contains(&format!("Content-Length: {}\r\n", body.len())));
@@ -661,11 +1061,21 @@ mod verification {
     }
 
     #[test]
-    fn empty_body_still_has_a_zero_length_header() {
-        let out = render(304, "Not Modified", &[], b"", false);
+    fn not_modified_has_no_body_and_no_content_length() {
+        // RFC 9110 section 15.4.5: a 304 is terminated by the empty line and
+        // carries no body, so it must not claim a Content-Length of its own.
+        let out = render(
+            304,
+            "Not Modified",
+            &[],
+            b"",
+            false,
+            "Thu, 01 Jan 1970 00:00:00 GMT",
+        );
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("Content-Length: 0\r\n"));
+        assert!(!text.contains("Content-Length"));
         assert!(text.ends_with("\r\n\r\n"));
+        assert_eq!(text.matches("\r\n\r\n").count(), 1);
     }
 
     // ---- path resolution and traversal --------------------------------------
@@ -759,6 +1169,51 @@ mod verification {
         fs::remove_dir_all(&base).unwrap();
     }
 
+    #[test]
+    fn symlinks_are_followed_only_inside_the_root() {
+        let root = temp_root("symlink-root");
+        let outside = temp_root("symlink-outside");
+        fs::write(outside.join("secret.txt"), b"SECRET").unwrap();
+        fs::write(root.join("real.txt"), b"hello").unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+
+        // A link to a file inside the root is served through its target.
+        std::os::unix::fs::symlink(canonical_root.join("real.txt"), root.join("inside.txt"))
+            .unwrap();
+        let resolved = resolve_target(&canonical_root, "/inside.txt").unwrap();
+        assert_eq!(resolved, canonical_root.join("real.txt"));
+
+        // A link to a file outside the root is refused, not served.
+        std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("escape.txt")).unwrap();
+        assert_eq!(resolve_target(&canonical_root, "/escape.txt"), Err(403));
+
+        // A directory whose index.html points outside the root is refused too:
+        // the index is canonicalized after the directory check.
+        fs::create_dir(root.join("dir")).unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.txt"), root.join("dir/index.html"))
+            .unwrap();
+        assert_eq!(resolve_target(&canonical_root, "/dir/"), Err(403));
+
+        fs::create_dir(root.join("empty")).unwrap();
+        assert_eq!(resolve_target(&canonical_root, "/empty/"), Err(404));
+
+        fs::remove_dir_all(&root).unwrap();
+        fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn special_files_are_not_served() {
+        let root = temp_root("special");
+        let canonical_root = root.canonicalize().unwrap();
+        // A FIFO is a file in the directory listing but reading it would block.
+        let fifo = root.join("pipe");
+        let status = std::process::Command::new("mkfifo").arg(&fifo).status();
+        if status.map(|s| s.success()).unwrap_or(false) {
+            assert_eq!(resolve_target(&canonical_root, "/pipe"), Err(404));
+        }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     // ---- end-to-end over a real loopback socket -----------------------------
 
     /// One bounded end-to-end exchange against the real handler on 127.0.0.1.
@@ -812,7 +1267,10 @@ mod verification {
         assert!(missing.starts_with("HTTP/1.1 404 Not Found"), "{missing}");
 
         let post = one_shot(&canonical_root, "POST /a.txt HTTP/1.1\r\n\r\n");
-        assert!(post.starts_with("HTTP/1.1 405 Method Not Allowed"), "{post}");
+        assert!(
+            post.starts_with("HTTP/1.1 405 Method Not Allowed"),
+            "{post}"
+        );
         assert!(post.contains("Allow: GET, HEAD"));
 
         let bad = one_shot(&canonical_root, "NONSENSE\r\n\r\n");
@@ -841,14 +1299,138 @@ mod verification {
             "unexpected date: {last_mod}"
         );
 
-        let conditional = format!(
-            "GET /a.txt HTTP/1.1\r\nIf-Modified-Since: {last_mod}\r\n\r\n"
-        );
+        let conditional = format!("GET /a.txt HTTP/1.1\r\nIf-Modified-Since: {last_mod}\r\n\r\n");
         let second = one_shot(&canonical_root, &conditional);
         assert!(
             second.starts_with("HTTP/1.1 304 Not Modified"),
             "conditional request did not return 304: {second}"
         );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn header_value(response: &str, name: &str) -> String {
+        response
+            .lines()
+            .find_map(|l| l.strip_prefix(&format!("{name}: ")))
+            .unwrap_or_else(|| panic!("missing {name} in:\n{response}"))
+            .trim()
+            .to_string()
+    }
+
+    #[test]
+    fn end_to_end_if_none_match_round_trip() {
+        let root = temp_root("inm");
+        fs::write(root.join("a.txt"), b"hello").unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+
+        let first = one_shot(&canonical_root, "GET /a.txt HTTP/1.1\r\n\r\n");
+        assert!(first.starts_with("HTTP/1.1 200 OK"), "{first}");
+        let etag = header_value(&first, "ETag");
+        assert!(
+            etag.starts_with('"') && etag.ends_with('"'),
+            "bad ETag {etag}"
+        );
+        assert!(first.contains("Date: "));
+        // The same representation always yields the same tag.
+        let again = one_shot(&canonical_root, "GET /a.txt HTTP/1.1\r\n\r\n");
+        assert_eq!(header_value(&again, "ETag"), etag);
+
+        for value in [etag.clone(), format!("W/{etag}"), format!("\"x\", {etag}")] {
+            let conditional = format!("GET /a.txt HTTP/1.1\r\nIf-None-Match: {value}\r\n\r\n");
+            let response = one_shot(&canonical_root, &conditional);
+            assert!(
+                response.starts_with("HTTP/1.1 304 Not Modified"),
+                "If-None-Match {value} did not return 304: {response}"
+            );
+            assert!(response.contains(&format!("ETag: {etag}")));
+            assert!(response.contains("Last-Modified: "));
+            assert!(!response.contains("Content-Length"));
+            assert!(!response.contains("hello"));
+        }
+
+        // `*` matches any existing representation.
+        let star = one_shot(
+            &canonical_root,
+            "GET /a.txt HTTP/1.1\r\nIf-None-Match: *\r\n\r\n",
+        );
+        assert!(star.starts_with("HTTP/1.1 304 Not Modified"), "{star}");
+
+        // A non-matching tag serves the file.
+        let miss = one_shot(
+            &canonical_root,
+            "GET /a.txt HTTP/1.1\r\nIf-None-Match: \"nope\"\r\n\r\n",
+        );
+        assert!(miss.starts_with("HTTP/1.1 200 OK"), "{miss}");
+        assert!(miss.ends_with("hello"));
+
+        // A HEAD conditional has the same status and no body.
+        let head = one_shot(
+            &canonical_root,
+            &format!("HEAD /a.txt HTTP/1.1\r\nIf-None-Match: {etag}\r\n\r\n"),
+        );
+        assert!(head.starts_with("HTTP/1.1 304 Not Modified"), "{head}");
+        assert!(!head.contains("hello"));
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn if_none_match_overrides_if_modified_since() {
+        let root = temp_root("precedence");
+        fs::write(root.join("a.txt"), b"hello").unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+        let first = one_shot(&canonical_root, "GET /a.txt HTTP/1.1\r\n\r\n");
+        let last_mod = header_value(&first, "Last-Modified");
+        let etag = header_value(&first, "ETag");
+
+        // A matching date alone is a 304.
+        let by_date = format!("GET /a.txt HTTP/1.1\r\nIf-Modified-Since: {last_mod}\r\n\r\n");
+        assert!(one_shot(&canonical_root, &by_date).starts_with("HTTP/1.1 304 Not Modified"));
+
+        // A non-matching If-None-Match wins over the matching date: 200, not 304.
+        let both = format!(
+            "GET /a.txt HTTP/1.1\r\nIf-None-Match: \"nope\"\r\nIf-Modified-Since: {last_mod}\r\n\r\n"
+        );
+        let response = one_shot(&canonical_root, &both);
+        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+        assert!(response.ends_with("hello"));
+
+        // The matching tag plus a stale date is still a 304.
+        let both_hit = format!(
+            "GET /a.txt HTTP/1.1\r\nIf-None-Match: {etag}\r\nIf-Modified-Since: Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n"
+        );
+        assert!(one_shot(&canonical_root, &both_hit).starts_with("HTTP/1.1 304 Not Modified"));
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn if_modified_since_compares_instants_not_strings() {
+        let root = temp_root("ims");
+        fs::write(root.join("a.txt"), b"hello").unwrap();
+        let canonical_root = root.canonicalize().unwrap();
+        let first = one_shot(&canonical_root, "GET /a.txt HTTP/1.1\r\n\r\n");
+        let last_mod = header_value(&first, "Last-Modified");
+
+        let future = "Fri, 01 Jan 2100 00:00:00 GMT";
+        for stamp in [last_mod.as_str(), future] {
+            let request = format!("GET /a.txt HTTP/1.1\r\nIf-Modified-Since: {stamp}\r\n\r\n");
+            assert!(
+                one_shot(&canonical_root, &request).starts_with("HTTP/1.1 304 Not Modified"),
+                "not 304 for {stamp}"
+            );
+        }
+        // Older than the file, and unparsable dates, serve the representation.
+        for stamp in [
+            "Thu, 01 Jan 1970 00:00:00 GMT",
+            "yesterday",
+            "Wed, 31 Feb 2027 00:00:00 GMT",
+        ] {
+            let request = format!("GET /a.txt HTTP/1.1\r\nIf-Modified-Since: {stamp}\r\n\r\n");
+            assert!(
+                one_shot(&canonical_root, &request).starts_with("HTTP/1.1 200 OK"),
+                "not 200 for {stamp}"
+            );
+        }
         fs::remove_dir_all(&root).unwrap();
     }
 }
@@ -893,8 +1475,12 @@ mod loopback_framing {
         });
 
         let mut client = TcpStream::connect(address).unwrap();
-        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        client.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        client
+            .set_write_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         send_request(&mut client);
         let mut response = Vec::new();
         loop {
@@ -905,7 +1491,9 @@ mod loopback_framing {
                 // The handler closes as soon as an oversized head is rejected.
                 // If excess request bytes are still queued, Linux reports that
                 // close as a reset; response bytes read before it remain valid.
-                Err(e) if e.kind() == io::ErrorKind::ConnectionReset && !response.is_empty() => break,
+                Err(e) if e.kind() == io::ErrorKind::ConnectionReset && !response.is_empty() => {
+                    break
+                }
                 Err(e) => panic!("reading loopback response failed: {e}"),
             }
         }
@@ -936,7 +1524,12 @@ mod loopback_framing {
     }
 
     fn assert_status(response: &[u8], expected: &str) {
-        assert_eq!(status_line(response), expected, "response: {}", String::from_utf8_lossy(response));
+        assert_eq!(
+            status_line(response),
+            expected,
+            "response: {}",
+            String::from_utf8_lossy(response)
+        );
     }
 
     #[test]
@@ -1060,10 +1653,7 @@ mod loopback_framing {
     fn declared_body_over_the_existing_limit_returns_413() {
         let root = test_root("large-body");
         let canonical_root = root.canonicalize().unwrap();
-        let response = one_request(
-            &canonical_root,
-            request("Content-Length: 65537\r\n"),
-        );
+        let response = one_request(&canonical_root, request("Content-Length: 65537\r\n"));
         assert_status(&response, "HTTP/1.1 413 Payload Too Large");
         fs::remove_dir_all(&root).unwrap();
     }
