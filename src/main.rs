@@ -13,7 +13,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Hard limit on the request head — request line, header fields and the
+/// Hard limit on the request head: request line, header fields and the
 /// terminating CRLFCRLF. Reading stops at the terminator, so body bytes are
 /// never treated as headers, and a peer that never terminates its head is cut
 /// off here instead of growing the buffer without bound.
@@ -30,6 +30,18 @@ const READ_CHUNK: usize = 4096;
 /// How long one read may block while the head is still incomplete. Bounds the
 /// time a stalled client can pin a worker thread; the byte limit bounds memory.
 const HEAD_READ_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long one write may block while sending a response. A client that stops
+/// reading a large file cannot pin a worker thread past this per call.
+const RESPONSE_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+const USAGE: &str = "\
+usage: sifr-serve [root] [--port N]
+
+  root        directory to serve (default: current directory)
+  --port N    port on 127.0.0.1 (default: 8080)
+  -h, --help  print this help
+  -V, --version  print the version";
 
 fn mime_type(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
@@ -169,7 +181,10 @@ fn etag_for(mtime: u64, size: u64) -> String {
 /// Strip an optional `W/` prefix and surrounding whitespace from one tag.
 fn weak_tag(tag: &str) -> &str {
     let tag = tag.trim();
-    if tag.len() >= 2 && tag[..2].eq_ignore_ascii_case("W/") {
+    let bytes = tag.as_bytes();
+    // Check the prefix on bytes: slicing a `str` at a fixed offset would panic
+    // on a tag that starts with a multi-byte character.
+    if bytes.len() >= 2 && bytes[0].eq_ignore_ascii_case(&b'W') && bytes[1] == b'/' {
         tag[2..].trim_start()
     } else {
         tag
@@ -222,8 +237,8 @@ enum RequestError {
     UnsupportedTransferEncoding,
 }
 
-/// Read a complete request head — request line + header fields + terminating
-/// CRLFCRLF — from `reader`, in bounded increments.
+/// Read a complete request head, meaning the request line, the header fields
+/// and the terminating CRLFCRLF, from `reader` in bounded increments.
 ///
 /// One `read()` is not a message: TCP may split or coalesce arbitrarily, so a
 /// head is only parsed once its terminator has actually arrived. Bytes after
@@ -461,6 +476,8 @@ fn handle(mut stream: TcpStream, root: &Path) {
     // Bound how long an incomplete head may block, so a silent peer cannot pin
     // a worker thread indefinitely. A timeout mid-head is answered as a 400.
     let _ = stream.set_read_timeout(Some(HEAD_READ_TIMEOUT));
+    // The same reasoning applies to a peer that stops reading mid-response.
+    let _ = stream.set_write_timeout(Some(RESPONSE_WRITE_TIMEOUT));
     let head = match read_request_head(&mut stream) {
         HeadRead::Complete(bytes) => bytes,
         HeadRead::TooLarge => {
@@ -674,18 +691,39 @@ fn main() {
     let mut port: u16 = 8080;
     let mut i = 1;
     while i < args.len() {
-        if args[i] == "--port" {
-            port = args
-                .get(i + 1)
-                .and_then(|p| p.parse().ok())
-                .unwrap_or_else(|| {
-                    eprintln!("bad --port");
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return;
+            }
+            "-V" | "--version" => {
+                println!("sifr-serve {}", env!("CARGO_PKG_VERSION"));
+                return;
+            }
+            "--port" => {
+                port = match args.get(i + 1).and_then(|p| p.parse().ok()) {
+                    Some(port) => port,
+                    None => {
+                        eprintln!(
+                            "sifr-serve: --port needs a number between 0 and 65535\n\n{USAGE}"
+                        );
+                        std::process::exit(2);
+                    }
+                };
+                i += 2;
+            }
+            arg if arg.starts_with('-') => {
+                eprintln!("sifr-serve: unknown option {arg}\n\n{USAGE}");
+                std::process::exit(2);
+            }
+            arg => {
+                if root.is_some() {
+                    eprintln!("sifr-serve: only one root directory may be given\n\n{USAGE}");
                     std::process::exit(2);
-                });
-            i += 2;
-        } else {
-            root = Some(args[i].clone());
-            i += 1;
+                }
+                root = Some(arg.to_string());
+                i += 1;
+            }
         }
     }
     let root = root.unwrap_or_else(|| ".".to_string());
@@ -697,6 +735,11 @@ fn main() {
         eprintln!("sifr-serve: bind 127.0.0.1:{port} failed: {e}");
         std::process::exit(1);
     });
+    // `--port 0` asks the kernel for a free port; report the port actually bound.
+    let port = listener
+        .local_addr()
+        .map(|addr| addr.port())
+        .unwrap_or(port);
     println!(
         "sifr-serve root={} url=http://127.0.0.1:{port}/",
         root_path.display()
@@ -930,6 +973,11 @@ mod verification {
         // The grammar allows `*` only as the whole value, so a wildcard mixed
         // into a list is not treated as one.
         assert!(!if_none_match_hits("* , \"unrelated\"", etag));
+        // A tag that starts with a multi-byte character must not panic when the
+        // weak prefix is checked.
+        assert!(!if_none_match_hits("\u{20ac}", etag));
+        assert!(!if_none_match_hits("W/\u{20ac}", etag));
+        assert!(!if_none_match_hits("caf\u{e9}, W/\u{20ac}", etag));
     }
 
     // ---- MIME table ---------------------------------------------------------
