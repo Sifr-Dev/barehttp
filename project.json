@@ -2,8 +2,8 @@
   "name": "barehttp",
   "displayName": "barehttp",
   "repo": "barehttp",
-  "description": "Zero-dependency static file HTTP/1.1 server with bounded request framing",
-  "summary": "Serves a directory over HTTP/1.1 with strict head limits, traversal-safe path resolution and conditional requests in a single crate-free binary.",
+  "description": "Zero-dependency static file HTTP/1.1 server with bounded framing and conditional requests",
+  "summary": "Serves a directory over HTTP/1.1 with strict head limits, traversal-safe path resolution, ETag and If-Modified-Since validators in a single crate-free binary.",
   "stack": [
     "cargo"
   ],
