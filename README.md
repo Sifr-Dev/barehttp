@@ -103,9 +103,9 @@ readable. The price is thread memory and scheduler pressure under high
 concurrency, which the measurements below show.
 
 Each connection is bounded in time and memory: the request head is capped at
-16 KiB, a read may not block for more than 10 seconds, and the connection closes
-after one response. A peer cannot grow a buffer without bound or hold a thread
-forever.
+16 KiB, a read may not block for more than 10 seconds, a write for more than 30
+seconds, and the connection closes after one response. A peer cannot grow a
+buffer without bound or hold a thread forever.
 
 ## What it answers
 
@@ -141,9 +141,10 @@ not a general-purpose HTTP implementation. The exact subset:
 - **Methods.** GET and HEAD. Method names are case-sensitive, as the grammar
   requires, so `get` is not GET.
 - **Message framing.** A head is read until `CRLFCRLF`, up to 16 KiB, with
-  leading empty lines before the request line ignored. Request bodies are never read. A body is
-  allowed only when its declared framing is acceptable: one decimal
-  `Content-Length` of at most 64 KiB, or `Transfer-Encoding: identity` alone.
+  leading empty lines before the request line ignored. Request bodies are never
+  read. A body is allowed only when its declared framing is acceptable: one
+  decimal `Content-Length` of at most 64 KiB, or `Transfer-Encoding: identity`
+  alone.
   Duplicated or contradictory declarations, and any other transfer coding, are
   400.
 - **Response framing.** Every response carries `Date`, `Connection: close` and a
@@ -213,10 +214,10 @@ threads, 15 GiB RAM, Linux 7.3.6-zen1-1-zen, Rust 1.100.0, release build.
 
 Idle resident memory is 2.2 MB. One 10 MiB response raises the high-water mark to
 22.1 MB, because the file is read into a buffer and then copied into the response
-buffer. Eight concurrent 10 MiB responses reach 187 MB. Throughput stays around
-26,000 requests per second from 50 to 200 connections, and at 200 the slowest
-request takes nearly three seconds because the process runs one thread per
-connection and the listen backlog is 128.
+buffer. Eight concurrent 10 MiB responses reach 187 MB. For the 11 byte file,
+throughput stays around 26,000 requests per second from 50 to 200 connections,
+and at 200 the slowest request takes nearly three seconds because the process
+runs one thread per connection and the listen backlog is 128.
 
 The commands, the raw `oha` output and the memory method are in
 [docs/benchmarks.md](docs/benchmarks.md).
