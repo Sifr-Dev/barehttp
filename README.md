@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="barehttp: static file HTTP/1.1 server" width="100%">
+<p align="center"><img src="assets/brand/product.svg" alt="barehttp" width="64" height="64"></p>
 
 # barehttp
 
@@ -245,13 +245,8 @@ response. The test inventory and the live transcript are in
 [docs/verification.md](docs/verification.md); the function map is in
 [docs/architecture.md](docs/architecture.md).
 
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/barehttp/">barehttp</a> · part of <a href="https://sifr.is-a.dev">Sifr</a></sub></p>
+
 ## License
 
 MIT. Copyright (c) 2026 Mohamed Salahy. See [LICENSE](LICENSE).
-
----
-
-<p align="center">
-  <img src="assets/mark.svg" alt="Sifr mark" width="40" height="40"><br>
-  <a href="README.ar.md">العربية</a>
-</p>
