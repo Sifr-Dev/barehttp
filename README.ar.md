@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="barehttp: خادم ملفات ثابتة عبر HTTP/1.1" width="100%">
+<p align="center"><img src="assets/brand/product.svg" alt="barehttp" width="64" height="64"></p>
 
 # barehttp
 
@@ -233,15 +233,10 @@ test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 [docs/verification.md](docs/verification.md)، وخريطة الدوال في
 [docs/architecture.md](docs/architecture.md).
 
+<p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/barehttp/">barehttp</a> · part of <a href="https://sifr.is-a.dev">Sifr</a></sub></p>
+
 ## الترخيص
 
 MIT. حقوق النشر (c) 2026 Mohamed Salahy. انظر [LICENSE](LICENSE).
-
----
-
-<p align="center">
-  <img src="assets/mark.svg" alt="علامة Sifr" width="40" height="40"><br>
-  <a href="README.md">English</a>
-</p>
 
 </div>
