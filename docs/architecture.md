@@ -1,5 +1,7 @@
 # Architecture
 
+**English** | [العربية](ar/architecture.md)
+
 The whole server is `src/main.rs`. There is no module split: the code is small
 enough to read in one pass, and splitting it would add file navigation without
 adding a boundary. The only dependencies are `std::net`, `std::fs`, `std::io`,
