@@ -231,7 +231,8 @@ test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 واختبارات طرفية وتأطيرية تفتح منفذًا محليًا عشوائيًا وتقرأ الاستجابة الحقيقية.
 قائمة الاختبارات والنص الحقيقي للجلسة في
 [docs/verification.md](docs/verification.md)، وخريطة الدوال في
-[docs/architecture.md](docs/architecture.md).
+[docs/architecture.md](docs/architecture.md). والنسخ العربية من هذه الوثائق
+الأربع في [docs/ar/](docs/ar/).
 
 <p align="center"><picture><source media="(prefers-color-scheme: light)" srcset="assets/brand/lockup-horizontal-light.svg"><img src="assets/brand/lockup-horizontal-dark.svg" alt="Sifr" width="240"></picture><br><sub><a href="https://sifr.is-a.dev/p/barehttp/">barehttp</a> · part of <a href="https://sifr.is-a.dev">Sifr</a></sub></p>
 

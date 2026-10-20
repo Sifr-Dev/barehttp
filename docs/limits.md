@@ -1,5 +1,7 @@
 # Limits
 
+**English** | [العربية](ar/limits.md)
+
 Every boundary is a constant in `src/main.rs` or a consequence of the connection
 model. This page lists them together with the mechanism that enforces each one
 and what a client sees when it is crossed.

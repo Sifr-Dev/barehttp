@@ -1,5 +1,7 @@
 # Benchmarks
 
+**English** | [العربية](ar/benchmarks.md)
+
 Real runs on the development machine with `oha`, against a fixed file set. Every
 response closes its connection, so each request includes TCP connect, the request,
 the response and the close. The machine is shared: other Rust builds were running
