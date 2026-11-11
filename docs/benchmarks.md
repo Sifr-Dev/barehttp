@@ -41,7 +41,7 @@ client opens a new one.
 ```sh
 cargo build --release --locked
 
-ROOT=/home/sifr/.cache/barehttp-tmp/webroot
+ROOT=~/.cache/barehttp-tmp/webroot
 ./target/release/sifr-serve "$ROOT" --port 8917 &
 
 oha --no-tui -z 10s -c 1   http://127.0.0.1:8917/test.json
