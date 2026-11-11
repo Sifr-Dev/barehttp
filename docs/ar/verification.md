@@ -6,7 +6,7 @@
 
 كل ما يلي نُفّذ على نسخة المستودع هذه. والعناوين والمنافذ هي المستخدمة على هذا
 الجهاز: الملف التنفيذي للإصدار يقدّم
-`/home/sifr/.cache/barehttp-tmp/webroot` على المنفذ 8917.
+`~/.cache/barehttp-tmp/webroot` على المنفذ 8917.
 
 ## حزم الاختبارات
 
@@ -150,7 +150,7 @@ HTTP/1.1 200 OK
 ## المسارات والتجاوز
 
 ملف خارج الجذر في `../outside/secret.txt`، والجذر نفسه
-`/home/sifr/.cache/barehttp-tmp/webroot`:
+`~/.cache/barehttp-tmp/webroot`:
 
 ```console
 $ curl -si --path-as-is 'http://127.0.0.1:8917/../outside/secret.txt' | head -5

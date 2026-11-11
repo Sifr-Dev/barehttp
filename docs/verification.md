@@ -4,7 +4,7 @@
 
 Everything below was run against this checkout. The addresses and ports are the
 ones used on this machine: the release binary serving
-`/home/sifr/.cache/barehttp-tmp/webroot` on port 8917.
+`~/.cache/barehttp-tmp/webroot` on port 8917.
 
 ## Test suites
 
@@ -148,7 +148,7 @@ that precedence is covered by `if_none_match_overrides_if_modified_since`.
 ## Paths and traversal
 
 A file outside the root is at `../outside/secret.txt`, and the root itself is
-`/home/sifr/.cache/barehttp-tmp/webroot`:
+`~/.cache/barehttp-tmp/webroot`:
 
 ```console
 $ curl -si --path-as-is 'http://127.0.0.1:8917/../outside/secret.txt' | head -5
