@@ -149,8 +149,8 @@ sifr-serve [ROOT] [--port N]
 
 ```sh
 cargo build --locked
-cargo test --locked            # 37 اختبارًا
-cargo test --release --locked  # 37 اختبارًا
+cargo test --locked            # 37 passed
+cargo test --release --locked  # 37 passed
 ```
 
 تشغيل مختبر على هذا الجهاز (2026-11-29، Rust 1.100.0):
