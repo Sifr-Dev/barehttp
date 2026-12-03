@@ -1,5 +1,7 @@
 # Verification
 
+**English** | [العربية](ar/verification.md)
+
 Everything below was run against this checkout. The addresses and ports are the
 ones used on this machine: the release binary serving
 `/home/sifr/.cache/barehttp-tmp/webroot` on port 8917.
