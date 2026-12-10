@@ -1,5 +1,5 @@
-//! sifr-serve - zero-dependency static file HTTP/1.1 server.
-//!   sifr-serve [root] [--port N]   (default: cwd, port 8080)
+//! barehttp - zero-dependency static file HTTP/1.1 server.
+//!   barehttp [root] [--port N]   (default: cwd, port 8080)
 //! Features: GET/HEAD, directory index.html, MIME by extension, path
 //! traversal protection (canonicalized root), ETag + Last-Modified with
 //! If-None-Match + If-Modified-Since to 304, correct 400/403/404/405/413/431.
@@ -36,7 +36,7 @@ const HEAD_READ_TIMEOUT: Duration = Duration::from_secs(10);
 const RESPONSE_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 const USAGE: &str = "\
-usage: sifr-serve [root] [--port N]
+usage: barehttp [root] [--port N]
 
   root        directory to serve (default: current directory)
   --port N    port on 127.0.0.1 (default: 8080)
@@ -697,7 +697,7 @@ fn main() {
                 return;
             }
             "-V" | "--version" => {
-                println!("sifr-serve {}", env!("CARGO_PKG_VERSION"));
+                println!("barehttp {}", env!("CARGO_PKG_VERSION"));
                 return;
             }
             "--port" => {
@@ -705,7 +705,7 @@ fn main() {
                     Some(port) => port,
                     None => {
                         eprintln!(
-                            "sifr-serve: --port needs a number between 0 and 65535\n\n{USAGE}"
+                            "barehttp: --port needs a number between 0 and 65535\n\n{USAGE}"
                         );
                         std::process::exit(2);
                     }
@@ -713,12 +713,12 @@ fn main() {
                 i += 2;
             }
             arg if arg.starts_with('-') => {
-                eprintln!("sifr-serve: unknown option {arg}\n\n{USAGE}");
+                eprintln!("barehttp: unknown option {arg}\n\n{USAGE}");
                 std::process::exit(2);
             }
             arg => {
                 if root.is_some() {
-                    eprintln!("sifr-serve: only one root directory may be given\n\n{USAGE}");
+                    eprintln!("barehttp: only one root directory may be given\n\n{USAGE}");
                     std::process::exit(2);
                 }
                 root = Some(arg.to_string());
@@ -728,11 +728,11 @@ fn main() {
     }
     let root = root.unwrap_or_else(|| ".".to_string());
     let root_path = PathBuf::from(&root).canonicalize().unwrap_or_else(|e| {
-        eprintln!("sifr-serve: cannot canonicalize {root}: {e}");
+        eprintln!("barehttp: cannot canonicalize {root}: {e}");
         std::process::exit(2);
     });
     let listener = TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| {
-        eprintln!("sifr-serve: bind 127.0.0.1:{port} failed: {e}");
+        eprintln!("barehttp: bind 127.0.0.1:{port} failed: {e}");
         std::process::exit(1);
     });
     // `--port 0` asks the kernel for a free port; report the port actually bound.
@@ -741,7 +741,7 @@ fn main() {
         .map(|addr| addr.port())
         .unwrap_or(port);
     println!(
-        "sifr-serve root={} url=http://127.0.0.1:{port}/",
+        "barehttp root={} url=http://127.0.0.1:{port}/",
         root_path.display()
     );
     for stream in listener.incoming().flatten() {
@@ -766,7 +766,7 @@ mod verification {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let unique = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!(
-            "sifr-serve-test-{}-{tag}-{unique}",
+            "barehttp-test-{}-{tag}-{unique}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);
@@ -1500,7 +1500,7 @@ mod loopback_framing {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let unique = COUNTER.fetch_add(1, Ordering::SeqCst);
         let dir = std::env::temp_dir().join(format!(
-            "sifr-serve-framing-{}-{tag}-{unique}",
+            "barehttp-framing-{}-{tag}-{unique}",
             std::process::id()
         ));
         let _ = fs::remove_dir_all(&dir);

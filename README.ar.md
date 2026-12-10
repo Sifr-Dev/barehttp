@@ -30,7 +30,7 @@
 
 هذا المشروع مرجع لا حزمة: صغير بما يكفي لقراءته في جلسة واحدة، ودقيق في الجزء
 الذي ينفّذه من HTTP، وصريح في الجزء الذي لا ينفّذه. اسم المستودع barehttp، واسم
-الحزمة والبرنامج `sifr-serve`. لا تُنشر الحزمة على crates.io لأن اسم barehttp محجوز
+الحزمة والبرنامج `barehttp`. لا تُنشر الحزمة على crates.io لأن اسم barehttp محجوز
 ولأن المشروع نفسه مرجع عام لا حزمة جاهزة للتوزيع.
 
 ## البدء السريع
@@ -43,12 +43,12 @@ cargo build --release --locked
 mkdir -p /tmp/opencode/webroot
 printf '<h1>barehttp</h1>\n' > /tmp/opencode/webroot/index.html
 printf 'body { margin: 0 }\n' > /tmp/opencode/webroot/style.css
-./target/release/sifr-serve /tmp/opencode/webroot --port 8080
+./target/release/barehttp /tmp/opencode/webroot --port 8080
 ```
 
 ```console
-$ ./target/release/sifr-serve /tmp/opencode/webroot --port 8080
-sifr-serve root=/tmp/opencode/webroot url=http://127.0.0.1:8080/
+$ ./target/release/barehttp /tmp/opencode/webroot --port 8080
+barehttp root=/tmp/opencode/webroot url=http://127.0.0.1:8080/
 
 $ curl -si http://127.0.0.1:8080/
 HTTP/1.1 200 OK
