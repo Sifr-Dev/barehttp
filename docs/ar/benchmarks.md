@@ -42,7 +42,7 @@
 cargo build --release --locked
 
 ROOT=~/.cache/barehttp-tmp/webroot
-./target/release/sifr-serve "$ROOT" --port 8917 &
+./target/release/barehttp "$ROOT" --port 8917 &
 
 oha --no-tui -z 10s -c 1   http://127.0.0.1:8917/test.json
 oha --no-tui -z 10s -c 50  http://127.0.0.1:8917/test.json
@@ -125,7 +125,7 @@ Summary:
 للذروة العليا.
 
 ```sh
-SRV=$(pgrep -f 'sifr-serve .*--port 8917' | head -1)
+SRV=$(pgrep -f 'barehttp .*--port 8917' | head -1)
 awk '/VmRSS|VmHWM/' /proc/$SRV/status
 curl -s -o /dev/null http://127.0.0.1:8917/large.bin
 awk '/VmRSS|VmHWM/' /proc/$SRV/status

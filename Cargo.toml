@@ -1,5 +1,5 @@
 [package]
-name = "sifr-serve"
+name = "barehttp"
 version = "0.1.0"
 edition = "2021"
 authors = ["Mohamed Salahy"]
