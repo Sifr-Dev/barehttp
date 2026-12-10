@@ -262,7 +262,7 @@ byte identical
 
 ```console
 $ cargo clippy --locked --all-targets -- -D warnings
-    Checking sifr-serve v0.1.0 ($HOME/repos/barehttp)
+    Checking barehttp v0.1.0 ($HOME/repos/barehttp)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.58s
 
 $ cargo fmt --check

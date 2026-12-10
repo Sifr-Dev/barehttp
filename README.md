@@ -32,7 +32,7 @@ file that builds from a clean checkout without network access.
 
 It is a reference implementation: small enough to read in one sitting, strict
 about the parts of HTTP it implements, and explicit about the parts it does not.
-The repository is barehttp; the crate and the binary are named `sifr-serve`. The
+The repository is barehttp; the crate and the binary are named `barehttp`. The
 crate is not published to crates.io, because the name `barehttp` is already taken
 and this project exists as a public reference rather than a package.
 
@@ -48,12 +48,12 @@ cargo build --release --locked
 mkdir -p /tmp/opencode/webroot
 printf '<h1>barehttp</h1>\n' > /tmp/opencode/webroot/index.html
 printf 'body { margin: 0 }\n' > /tmp/opencode/webroot/style.css
-./target/release/sifr-serve /tmp/opencode/webroot --port 8080
+./target/release/barehttp /tmp/opencode/webroot --port 8080
 ```
 
 ```console
-$ ./target/release/sifr-serve /tmp/opencode/webroot --port 8080
-sifr-serve root=/tmp/opencode/webroot url=http://127.0.0.1:8080/
+$ ./target/release/barehttp /tmp/opencode/webroot --port 8080
+barehttp root=/tmp/opencode/webroot url=http://127.0.0.1:8080/
 
 $ curl -si http://127.0.0.1:8080/
 HTTP/1.1 200 OK
