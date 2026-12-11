@@ -704,9 +704,7 @@ fn main() {
                 port = match args.get(i + 1).and_then(|p| p.parse().ok()) {
                     Some(port) => port,
                     None => {
-                        eprintln!(
-                            "barehttp: --port needs a number between 0 and 65535\n\n{USAGE}"
-                        );
+                        eprintln!("barehttp: --port needs a number between 0 and 65535\n\n{USAGE}");
                         std::process::exit(2);
                     }
                 };
@@ -1731,4 +1729,3 @@ mod loopback_framing {
         assert_eq!(HEAD_LIMIT, MAX_HEAD_BYTES);
     }
 }
-
