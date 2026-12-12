@@ -1,0 +1,51 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "meta": {
+    "brand": "Sifr",
+    "arabic": "صفر",
+    "system": "Positional Origin (0, 0, 0)",
+    "version": "1.0.0",
+    "author": "Mohamed Salahy (@Sifr-Dev)"
+  },
+  "color": {
+    "light": {
+      "bg": { "$type": "color", "$value": "#F7F6F2" },
+      "surface": { "$type": "color", "$value": "#FFFFFF" },
+      "surfaceRaised": { "$type": "color", "$value": "#EFECE6" },
+      "frame": { "$type": "color", "$value": "#11131A" },
+      "border": { "$type": "color", "$value": "#D8D4CA" },
+      "ink": { "$type": "color", "$value": "#0D0F17" },
+      "inkSecondary": { "$type": "color", "$value": "#3B4050" },
+      "inkMuted": { "$type": "color", "$value": "#5F6577" },
+      "ultramarine": { "$type": "color", "$value": "#2346F5", "textSafe": "#1D3FE8" },
+      "verdigris": { "$type": "color", "$value": "#008484", "textSafe": "#006B6B" },
+      "amber": { "$type": "color", "$value": "#F59E0B", "textSafe": "#9A5200" },
+      "cinnabar": { "$type": "color", "$value": "#DC3522", "textSafe": "#C42B18" }
+    },
+    "dark": {
+      "bg": { "$type": "color", "$value": "#0A0C12" },
+      "surface": { "$type": "color", "$value": "#11141E" },
+      "surfaceRaised": { "$type": "color", "$value": "#181C2A" },
+      "frame": { "$type": "color", "$value": "#2B3147" },
+      "border": { "$type": "color", "$value": "#1E2333" },
+      "ink": { "$type": "color", "$value": "#F5F4F0" },
+      "inkSecondary": { "$type": "color", "$value": "#B8BECE" },
+      "inkMuted": { "$type": "color", "$value": "#858CA0" },
+      "ultramarine": { "$type": "color", "$value": "#2B4CFF", "textSafe": "#6884FF" },
+      "verdigris": { "$type": "color", "$value": "#00A3A3", "textSafe": "#22C4C4" },
+      "amber": { "$type": "color", "$value": "#F59E0B", "textSafe": "#FBBF24" },
+      "cinnabar": { "$type": "color", "$value": "#E63E2B", "textSafe": "#F46452" }
+    }
+  },
+  "typography": {
+    "display": { "$type": "fontFamily", "$value": ["Bricolage Grotesque", "Noto Kufi Arabic", "sans-serif"] },
+    "sans": { "$type": "fontFamily", "$value": ["Manrope", "Noto Kufi Arabic", "sans-serif"] },
+    "mono": { "$type": "fontFamily", "$value": ["JetBrains Mono", "monospace"] }
+  },
+  "motion": {
+    "easeOut": { "$type": "cubicBezier", "$value": [0.23, 1, 0.32, 1] },
+    "easeInOut": { "$type": "cubicBezier", "$value": [0.77, 0, 0.175, 1] },
+    "pressScale": { "$type": "number", "$value": 0.97 },
+    "pressDurationMs": { "$type": "duration", "$value": "140ms" }
+  }
+}

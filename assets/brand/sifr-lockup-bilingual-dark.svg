@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 160" width="680" height="160" role="img" aria-label="Sifr / صفر Bilingual Lockup">
+  <rect x="3" y="3" width="674" height="154" rx="4" fill="#0A0C12" stroke="#2B3147" stroke-width="5"/>
+  <!-- Origin Vertex Mark -->
+  <g transform="translate(24, 16) scale(0.5)">
+    <line x1="128" y1="12" x2="128" y2="38" stroke="#22C4C4" stroke-width="8"/>
+    <line x1="128" y1="218" x2="128" y2="244" stroke="#22C4C4" stroke-width="8"/>
+    <line x1="12" y1="128" x2="38" y2="128" stroke="#22C4C4" stroke-width="8"/>
+    <line x1="218" y1="128" x2="244" y2="128" stroke="#22C4C4" stroke-width="8"/>
+    <path d="M128 36 L214 122 L182 122 L128 68 L82 114 L50 114 Z" fill="#F5F4F0"/>
+    <path d="M128 220 L42 134 L74 134 L128 188 L174 142 L206 142 Z" fill="#F5F4F0"/>
+    <polygon points="54,123 98,123 90,133 46,133" fill="#22C4C4"/>
+    <polygon points="166,123 210,123 202,133 158,133" fill="#22C4C4"/>
+    <rect x="110" y="110" width="36" height="36" fill="#DC3522" transform="rotate(45 128 128)"/>
+  </g>
+  <text x="176" y="88" font-family="'Inter Display', 'Inter', sans-serif" font-size="54" font-weight="900" letter-spacing="-1.5" fill="#F5F4F0">SIFR</text>
+  <line x1="334" y1="40" x2="334" y2="94" stroke="#2B3147" stroke-width="3"/>
+  <text x="360" y="89" font-family="'Noto Kufi Arabic', sans-serif" font-size="46" font-weight="800" fill="#22C4C4">صفر</text>
+  <text x="178" y="124" font-family="'IBM Plex Mono', monospace" font-size="13" font-weight="600" fill="#858CA0">POSITIONAL ORIGIN (0, 0, 0) · MOHAMED SALAHY</text>
+</svg>
