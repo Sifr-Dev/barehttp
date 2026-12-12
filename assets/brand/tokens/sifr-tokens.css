@@ -1,0 +1,57 @@
+/**
+ * SIFR (صفر) — Official Cross-Application CSS Design Tokens v1.0.0
+ * Drop into any web application, documentation site, TUI theme, or Electron/WebView UI.
+ */
+:root {
+  /* Surfaces & Structural Framing */
+  --sifr-bg: #F7F6F2;
+  --sifr-surface: #FFFFFF;
+  --sifr-surface-raised: #EFECE6;
+  --sifr-frame: #11131A;
+  --sifr-border: #D8D4CA;
+  --sifr-border-strong: #B5B0A3;
+
+  /* Ink Hierarchy */
+  --sifr-ink: #0D0F17;
+  --sifr-ink-secondary: #3B4050;
+  --sifr-ink-muted: #5F6577;
+
+  /* 4-Band Refracted Domain Prism */
+  --sifr-ultramarine-text: #1D3FE8;
+  --sifr-ultramarine-solid: #2346F5;
+  --sifr-verdigris-text: #006B6B;
+  --sifr-verdigris-solid: #008484;
+  --sifr-amber-text: #9A5200;
+  --sifr-amber-solid: #F59E0B;
+  --sifr-cinnabar-text: #C42B18;
+  --sifr-cinnabar-solid: #DC3522;
+
+  /* Typography & Motion */
+  --sifr-font-display: "Bricolage Grotesque", "Noto Kufi Arabic", system-ui, sans-serif;
+  --sifr-font-sans: "Manrope", "Noto Kufi Arabic", system-ui, sans-serif;
+  --sifr-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --sifr-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sifr-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+[data-theme="dark"], .dark {
+  --sifr-bg: #0A0C12;
+  --sifr-surface: #11141E;
+  --sifr-surface-raised: #181C2A;
+  --sifr-frame: #2B3147;
+  --sifr-border: #1E2333;
+  --sifr-border-strong: #323952;
+
+  --sifr-ink: #F5F4F0;
+  --sifr-ink-secondary: #B8BECE;
+  --sifr-ink-muted: #858CA0;
+
+  --sifr-ultramarine-text: #6884FF;
+  --sifr-ultramarine-solid: #2B4CFF;
+  --sifr-verdigris-text: #22C4C4;
+  --sifr-verdigris-solid: #00A3A3;
+  --sifr-amber-text: #FBBF24;
+  --sifr-amber-solid: #F59E0B;
+  --sifr-cinnabar-text: #F46452;
+  --sifr-cinnabar-solid: #E63E2B;
+}
