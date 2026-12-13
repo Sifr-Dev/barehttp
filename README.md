@@ -163,36 +163,6 @@ not a general-purpose HTTP implementation. The exact subset:
   canonicalized and checked again. Sockets, FIFOs and devices are 404.
 - **Status codes.** 200, 304, 400, 403, 404, 405, 413 and 431.
 
-## What it does not do
-
-- No TLS. Terminate it in front of the server if traffic leaves the machine.
-- No HTTP/2, no HTTP/3.
-- No keep-alive, no pipelining. One request and one response per connection.
-- No byte ranges. A `Range` header is ignored and the full file is sent with 200.
-- No compression, no content coding.
-- No CGI, no proxying, no scripting.
-- No directory listing and no custom error pages.
-- No uploads: request bodies are refused or ignored, never stored.
-- No authentication, no access control, no `Referer` or `Host` checks.
-- No access log, no metrics endpoint, no TLS certificate handling.
-- No production hardening: no privilege drop, no chroot, no `setrlimit`, no
-  connection pool, no rate limit.
-
-## Limits
-
-| Boundary | Value | Effect |
-|---|---|---|
-| Request head | 16 KiB | 431 |
-| Declared request body | 64 KiB | 413, and the body is never read |
-| Head read timeout | 10 s | 400, then close |
-| Response write timeout | 30 s per write | A stalled reader cannot pin a thread past one call |
-| File size | None | The whole file is buffered, about twice over, before it is sent |
-| Concurrent connections | None | One thread each; memory is file size times concurrency |
-| Responses per connection | 1 | `Connection: close` |
-
-The full list, including why each number exists, is in
-[docs/limits.md](docs/limits.md).
-
 ## Performance
 
 Measured on this machine with `oha 1.17.0`: three 10 second runs per

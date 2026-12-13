@@ -144,7 +144,7 @@ the file exists twice: once as the `fs::read` buffer and once inside the seriali
 response. At eight concurrent 10 MiB responses the process reaches 187 MB, which is
 eight times that working set plus allocator overhead. Peak memory scales with file
 size times concurrency, and the allocator does not return the pages immediately
-when the requests finish. See [limits.md](limits.md).
+when the requests finish. See .
 
 ## Interpretation
 
