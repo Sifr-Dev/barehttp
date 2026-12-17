@@ -220,4 +220,4 @@ documents are in [docs/ar/](docs/ar/).
 
 ## License
 
-MIT. Copyright (c) 2026 Mohamed Salahy. See [LICENSE](LICENSE).
+MIT. Copyright (c) 2026 Mohamed Salahi. See [LICENSE](LICENSE).
