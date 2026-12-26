@@ -2,7 +2,7 @@
 name = "barehttp"
 version = "0.1.0"
 edition = "2021"
-authors = ["Mohamed Salahy"]
+authors = ["Mohamed Abdullah Salahi"]
 description = "Zero-dependency static file HTTP/1.1 server with MIME types, traversal protection and conditional requests"
 license = "MIT"
 readme = "README.md"

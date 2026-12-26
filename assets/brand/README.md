@@ -1,6 +1,6 @@
 # Brand assets - Sifr / صفر
 
-This directory carries the [Sifr brand kit](https://sifr.is-a.dev/brand) (v1.0.0)
+This directory carries the [Sifr brand kit](https://salahi.dev/brand) (v1.0.0)
 files that fit this repository. Full kit: `sifr-brand-media-kit.zip`
 (SHA-256 `7e47d8fc9bd30f1bddb1cea8e76a1b47c046ab49e15f498a8ce8172858144e43`),
 extracted as `sifr-brand-media-kit/` with the brand manual
