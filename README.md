@@ -45,15 +45,15 @@ git clone https://github.com/Sifr-Dev/barehttp.git
 cd barehttp
 cargo build --release --locked
 
-mkdir -p /tmp/opencode/webroot
-printf '<h1>barehttp</h1>\n' > /tmp/opencode/webroot/index.html
-printf 'body { margin: 0 }\n' > /tmp/opencode/webroot/style.css
-./target/release/barehttp /tmp/opencode/webroot --port 8080
+mkdir -p /tmp/barehttp-webroot
+printf '<h1>barehttp</h1>\n' > /tmp/barehttp-webroot/index.html
+printf 'body { margin: 0 }\n' > /tmp/barehttp-webroot/style.css
+./target/release/barehttp /tmp/barehttp-webroot --port 8080
 ```
 
 ```console
-$ ./target/release/barehttp /tmp/opencode/webroot --port 8080
-barehttp root=/tmp/opencode/webroot url=http://127.0.0.1:8080/
+$ ./target/release/barehttp /tmp/barehttp-webroot --port 8080
+barehttp root=/tmp/barehttp-webroot url=http://127.0.0.1:8080/
 
 $ curl -si http://127.0.0.1:8080/
 HTTP/1.1 200 OK
